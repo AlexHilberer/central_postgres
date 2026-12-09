@@ -1,0 +1,17 @@
+name: deploy
+on:
+  push:
+    branches: [main]
+concurrency: deploy
+jobs:
+  deploy:
+    runs-on: [self-hosted, deploy]
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v4
+      - name: Sync files
+        run: rsync -a --inplace --exclude .git ./ "$DEPLOY_PATH/"
+      - name: Start and apply schemas
+        run: cd "$DEPLOY_PATH" && docker compose up -d --build --remove-orphans
