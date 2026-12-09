@@ -15,11 +15,11 @@ Priority: explicit user instruction > this file > agent defaults.
 
 ## Commands
 
-- **Install:** `cp .env.example .env`
-- **Dev:** `docker compose up -d --build` (applies `schemas/**/*.sql` on every up)
+- **Install:** `scripts/init.sh`
+- **Dev:** `docker compose up -d --build` (applies `schemas/` on every up)
+- **New project:** `scripts/create-project.sh <folder> [schema]`
 - **Test:** `scripts/test.sh` (or `scripts/test.sh unit`)
 - **Backup / restore:** `scripts/backup.sh` / `scripts/restore.sh [--yes]`
-- **Lint / format:** none
 - **Build:** `docker compose build`
 
 ---
@@ -127,11 +127,16 @@ Bias: caution over speed. For trivial tasks, use judgment.
 | Path | Purpose |
 |------|---------|
 | `Dockerfile` | postgres base image + pgvector + TimescaleDB (preloaded via compose `command`) |
-| `schemas/**/*.sql` | Declarative, idempotent SQL; any subfolder depth, sorted order |
-| `scripts/apply-schemas.sh` | Runs all schema files; used by the `schemas` compose service |
-| `scripts/backup.sh`, `restore.sh` | `backups/latest.dump` + `globals.sql`; restore keeps undeclared schemas |
-| `scripts/lib.sh` | `load_env`: reads `.env` without overriding set variables |
-| `scripts/test.sh` | Runs `tests/test_*.sh` (stubbed unit tests) and `tests/e2e.sh` (isolated Docker project); `unit` arg skips e2e |
+| `schemas/*.sql` | Top-level SQL, run as superuser (extensions, grants) |
+| `schemas/<folder>/` | One project: `project.env` (`SCHEMA=`), baseline `**/*.sql`, `migrations/NNNN_x.sql` |
+| `scripts/apply-schemas.sh` | Validates all projects, runs top-level SQL, then per project bootstrap, baseline as the role, migrate |
+| `scripts/sql/bootstrap_project.sql` | Creates role (password from env) and schema, revokes PUBLIC access |
+| `scripts/migrate.sh` | Applies new migrations, checksums in `meta.schema_migrations` |
+| `scripts/init.sh`, `create-project.sh` | Create `.env`, `secrets/*.password`, project folders |
+| `scripts/backup.sh`, `restore.sh` | Rotating `backups/*.dump` + `latest.dump` symlink; restore applies schemas before and after |
+| `scripts/lib.sh` | `load_env`, `validate_identifier`, `generate_secret`, `die` |
+| `tests/test_*.sh` | Unit tests with stubbed `docker`/`psql` |
+| `tests/e2e.sh`, `tests/fixtures/` | Isolated real-Docker test; fixtures hold the demo projects |
 
 ## Conventions
 
@@ -148,6 +153,11 @@ Bias: caution over speed. For trivial tasks, use judgment.
 ### Known issues
 
 - Host port 5432 may be taken; set `POSTGRES_PORT` in `.env`. Impact: db fails to start. Location: `.env`
+- `POSTGRES_PASSWORD_FILE` is only read on first init. Impact: an existing volume keeps its old superuser password; change it with `ALTER ROLE`. Location: `docker-compose.yml`
+- The Docker daemon here cannot see `/tmp`. Impact: bind mounts from temp dirs fail. Location: `tests/e2e.sh` (sandbox lives in the repo as `.e2e.*`)
+- Inside the db container localhost connections are trusted. Impact: password tests must connect over the Docker network. Location: `tests/e2e.sh`
+- `SET ROLE` does not apply the role's own `search_path`. Impact: scripts set it explicitly. Location: `scripts/apply-schemas.sh`, `scripts/migrate.sh`
+- Tool safety check blocks `rm` with variable paths. Impact: scripts use `find -delete` and `unlink`. Location: `scripts/backup.sh`
 
 ### Attempted and rejected
 

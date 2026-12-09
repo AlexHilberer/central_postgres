@@ -10,5 +10,3 @@ RUN apt-get update \
     && apt-get install -y --no-install-recommends postgresql-${PG_MAJOR}-pgvector timescaledb-2-postgresql-${PG_MAJOR} \
     && apt-get purge -y curl gnupg lsb-release && apt-get autoremove -y \
     && rm -rf /var/lib/apt/lists/*
-
-COPY scripts/apply-schemas.sh /usr/local/bin/apply-schemas.sh

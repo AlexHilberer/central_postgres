@@ -2,59 +2,70 @@
 
 One central PostgreSQL for all your projects, run in Docker.
 
-- Built on the official `postgres:18` image, with pgvector and TimescaleDB installed on top.
-- Schemas and tables are declared as SQL files in `schemas/` and applied on every start.
-- Backup and restore are plain shell scripts. The latest backup lives in `backups/` so it can be committed.
+- Official `postgres:18` image with pgvector and TimescaleDB installed on top.
+- Every project gets its own schema and its own login role, with full rights on that schema only.
+- Schemas and tables are declared as SQL files and applied on every start. Versioned migrations cover changes to existing tables.
+- Backups are a shell script with rotation. Restore is a shell script.
+- Secrets live in `secrets/` and are never committed. The database port is bound to `127.0.0.1`.
 
 ## Quick start
 
 ```bash
-cp .env.example .env        # then edit the password and, if 5432 is taken, POSTGRES_PORT
-docker compose up -d --build
+scripts/init.sh                          # creates .env and secrets/postgres.password
+scripts/create-project.sh shop           # creates schemas/shop/ and secrets/shop.password
+docker compose up -d --build             # starts the db and applies everything in schemas/
 ```
 
-Connect with any client:
+Connect as a project role (password is in `secrets/<schema>.password`):
 
 ```bash
-psql "postgresql://postgres:<password>@localhost:5432/central"
+psql "postgresql://shop:$(cat secrets/shop.password)@localhost:5432/central"
 ```
+
+If port 5432 is taken, set `POSTGRES_PORT` in `.env`.
 
 ## Layout
 
 | Path | Purpose |
 |------|---------|
 | `Dockerfile` | Postgres base image plus extensions |
-| `docker-compose.yml` | `db` (the database) and `schemas` (one-shot job that applies `schemas/`) |
-| `.env.example` | Settings template; copy to `.env` (git-ignored) |
-| `schemas/` | Declarative SQL, applied on every `docker compose up` |
-| `scripts/apply-schemas.sh` | Applies all SQL files in a folder |
-| `scripts/backup.sh` | Writes `backups/latest.dump` and `backups/globals.sql` |
-| `scripts/restore.sh` | Restores `backups/latest.dump` |
-| `scripts/test.sh` | Runs all tests |
-| `scripts/lib.sh` | Shared helper (loads `.env`) |
+| `docker-compose.yml` | `db` (database) and `schemas` (one-shot job that applies `schemas/`) |
+| `.env` | `POSTGRES_USER`, `POSTGRES_DB`, `POSTGRES_PORT` (git-ignored, template: `.env.example`) |
+| `schemas/` | Declarative SQL, one folder per project |
+| `secrets/` | One password file per role plus `postgres.password` (git-ignored) |
+| `backups/` | Timestamped dumps and `latest.dump` (git-ignored) |
+| `scripts/` | `init`, `create-project`, `apply-schemas`, `migrate`, `backup`, `restore`, `test` |
 | `tests/` | Unit tests (stubbed) and the Docker end-to-end test |
-| `backups/` | The latest backup |
 
-## Declaring schemas and tables
-
-Put `.sql` files anywhere under `schemas/`. Subfolders of any depth are fine, so you can group by project:
+## Projects, schemas and roles
 
 ```
 schemas/
-  00_extensions.sql
+  00_extensions.sql              top-level files run as superuser
   shop/
-    orders.sql
-  analytics/
-    events/
-      page_views.sql
+    project.env                  SCHEMA=shop (optional, defaults to the folder name)
+    orders.sql                   baseline, any subfolder depth, run as role "shop"
+    reports/monthly.sql
+    migrations/
+      0001_add_status.sql        versioned changes, applied once
 ```
 
-Rules:
+- Folder name, schema name and role name are separate. The folder can be long, `SCHEMA=` in `project.env` sets the short schema and role name (lowercase letters, digits, underscore, max 63 characters). Create one with `scripts/create-project.sh my-long-project-name short`.
+- On every apply the role and schema are created if missing, the role password is set from `secrets/<schema>.password`, and the role owns the schema. To rotate a password, edit the secret file and run `docker compose run --rm schemas`.
+- A role can do everything in its own schema and nothing in other schemas. It cannot create objects in `public`, and it cannot read the `meta` schema.
+- Do not write `CREATE SCHEMA` in project files. The schema exists already, and files run with `search_path` set to it.
+- Top-level `*.sql` files run as superuser. Use them for extensions and for cross-project grants.
 
-- Files must be idempotent. Use `CREATE SCHEMA IF NOT EXISTS`, `CREATE TABLE IF NOT EXISTS`, and so on.
-- Files are applied in sorted path order. Prefix names with numbers (`00_`, `10_`) when order matters.
-- Each file runs in its own transaction and stops the run on the first error.
-- This is additive. Removing a file or a column from SQL does not drop anything from the database.
+## Baseline files
+
+Files must be idempotent (`CREATE TABLE IF NOT EXISTS ...`). They run in sorted path order, each in one transaction, and stop at the first error. They only add things. Anything that changes or removes existing objects belongs in a migration.
+
+## Migrations
+
+Put `NNNN_description.sql` files in `schemas/<project>/migrations/`. After the baseline, each file that has not run yet is applied in sorted order, in its own transaction, as the project role. Applied files are recorded in `meta.schema_migrations` with a checksum.
+
+- Never edit an applied migration. The apply fails with an error naming the file. Add a new one instead.
+- On a fresh database the baseline already has the final shape, then all migrations run. Write them with `IF EXISTS` and `IF NOT EXISTS` so they work on both fresh and old databases.
 
 Apply changes to a running database:
 
@@ -62,7 +73,19 @@ Apply changes to a running database:
 docker compose run --rm schemas
 ```
 
-Examples are in `schemas/demo/` (a vector column and a TimescaleDB hypertable).
+## Connecting from other systems
+
+- Same host: `localhost:${POSTGRES_PORT}`. The port is not reachable from other machines.
+- Other Docker stacks: join the network and use host `central-postgres` (or `db`):
+
+```yaml
+services:
+  app:
+    networks: [central_postgres]
+networks:
+  central_postgres:
+    external: true
+```
 
 ## Backup
 
@@ -70,13 +93,15 @@ Examples are in `schemas/demo/` (a vector column and a TimescaleDB hypertable).
 scripts/backup.sh
 ```
 
-This dumps the whole database, including schemas that are not declared in `schemas/`, in compressed custom format. Roles are saved to `backups/globals.sql`. Each run overwrites the previous backup. Commit `backups/` yourself when you want it tracked.
+Writes `backups/<timestamp>.dump` (the whole database, custom format, owner-only permissions), points `latest.dump` at it, and keeps the newest `BACKUP_KEEP` dumps (default 7). Roles are not dumped, because they are recreated from `schemas/` and `secrets/`.
 
-To run it on a schedule, use cron on the host:
+Daily at 03:00 with cron:
 
 ```
 0 3 * * * /path/to/central_postgres/scripts/backup.sh
 ```
+
+Backups stay on this machine. Copy `backups/` somewhere else (rsync, restic) so a disk failure does not take them with it.
 
 ## Restore
 
@@ -85,17 +110,11 @@ scripts/restore.sh          # asks you to type the database name
 scripts/restore.sh --yes    # no prompt
 ```
 
-Restore replaces the objects that are in the dump and then re-applies `schemas/`. Schemas that exist in the database but not in the dump are left alone. To restore roles on a fresh instance, run `backups/globals.sql` with `psql` first.
+Order: apply `schemas/` (roles must exist), `pg_restore --clean --if-exists` from `latest.dump`, apply again. Only objects in the dump are replaced, so schemas that are not in the dump are left alone. On a fresh machine, restore `secrets/` first, otherwise the roles get new passwords.
 
 ## Adding extensions
 
-Add the package to the `apt-get install` line in the `Dockerfile` (for example `postgresql-${PG_MAJOR}-postgis-3`), add `CREATE EXTENSION IF NOT EXISTS ...;` to `schemas/00_extensions.sql`, then rebuild:
-
-```bash
-docker compose up -d --build
-```
-
-Extensions that need `shared_preload_libraries` must also be added to the `command` of the `db` service in `docker-compose.yml`.
+Add the package to the `apt-get install` line in the `Dockerfile`, add `CREATE EXTENSION IF NOT EXISTS ...;` to `schemas/00_extensions.sql`, then `docker compose up -d --build`. Extensions that need `shared_preload_libraries` also go into the `command` of the `db` service.
 
 ## Tests
 
@@ -104,19 +123,20 @@ scripts/test.sh         # unit tests plus the Docker end-to-end test
 scripts/test.sh unit    # unit tests only, no Docker needed
 ```
 
-The unit tests stub `docker` and `psql`. The end-to-end test starts its own isolated compose project with a temporary volume and removes it afterwards, so it never touches your real database or `backups/`.
+The end-to-end test uses its own compose project, volume, secrets and backup folder, and removes them afterwards. It never touches your real database.
 
 ## Common commands
 
 | Task | Command |
 |------|---------|
+| First setup | `scripts/init.sh` |
+| New project | `scripts/create-project.sh <folder> [schema]` |
 | Start | `docker compose up -d --build` |
+| Apply schemas and migrations | `docker compose run --rm schemas` |
 | Stop | `docker compose down` |
 | Logs | `docker compose logs -f db` |
-| Open psql | `docker compose exec db psql -U postgres -d central` |
-| Apply schemas | `docker compose run --rm schemas` |
-| Backup | `scripts/backup.sh` |
-| Restore | `scripts/restore.sh` |
+| Superuser psql | `docker compose exec db psql -U postgres -d central` |
+| Backup / restore | `scripts/backup.sh` / `scripts/restore.sh` |
 | Test | `scripts/test.sh` |
 
 `docker compose down -v` deletes the data volume. Make a backup first.

@@ -1,2 +1,4 @@
 .env
-backups/*.tmp
+secrets/
+backups/
+.e2e.*/

@@ -17,15 +17,20 @@ echo "restore.sh"
 assert_fails "fails when there is no dump" "$script" --yes
 
 mkdir "$BACKUP_DIR"
-: > "$BACKUP_DIR/latest.dump"
+: > "$BACKUP_DIR/20240101-000001.dump"
+ln -s 20240101-000001.dump "$BACKUP_DIR/latest.dump"
 assert_fails "fails when the dump is empty" "$script" --yes
 
-printf 'DUMPDATA' > "$BACKUP_DIR/latest.dump"
+printf 'DUMPDATA' > "$BACKUP_DIR/20240101-000001.dump"
 : > "$DOCKER_LOG"
 "$script" --yes >/dev/null
 assert_eq "$(cat "$RESTORE_STDIN")" "DUMPDATA" "pipes the dump into pg_restore"
-assert_contains "$(cat "$DOCKER_LOG")" "--clean --if-exists --no-owner" "uses non-destructive clean flags"
-assert_contains "$(cat "$DOCKER_LOG")" "run --rm schemas" "re-applies declarative schemas afterwards"
+log="$(cat "$DOCKER_LOG")"
+assert_contains "$log" "--clean --if-exists" "uses non-destructive clean flags"
+assert_eq "$(grep -c -- '--no-owner' "$DOCKER_LOG")" 0 "keeps object ownership"
+assert_eq "$(grep -c 'run --rm -T schemas' "$DOCKER_LOG")" 2 "applies schemas before and after"
+assert_eq "$(sed -n '1p;3p' "$DOCKER_LOG" | grep -c 'schemas')" 2 "schemas run first and last"
+assert_contains "$(sed -n 2p "$DOCKER_LOG")" "pg_restore" "pg_restore runs in between"
 
 : > "$DOCKER_LOG"
 assert_fails "aborts on a wrong confirmation" bash -c "echo wrong | '$script'"

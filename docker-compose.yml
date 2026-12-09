@@ -2,12 +2,21 @@ services:
   db:
     build: .
     restart: unless-stopped
-    env_file: .env
-    command: ["postgres", "-c", "shared_preload_libraries=timescaledb"]
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER:-postgres}
+      POSTGRES_DB: ${POSTGRES_DB:-central}
+      POSTGRES_PASSWORD_FILE: /run/secrets/postgres_password
+    command: ["postgres", "-c", "shared_preload_libraries=timescaledb", "-c", "log_connections=on"]
+    secrets:
+      - postgres_password
     ports:
-      - "${POSTGRES_PORT:-5432}:5432"
+      - "127.0.0.1:${POSTGRES_PORT:-5432}:5432"
     volumes:
       - pgdata:/var/lib/postgresql
+    networks:
+      default:
+        aliases:
+          - central-postgres
     healthcheck:
       test: ["CMD-SHELL", "pg_isready -U $${POSTGRES_USER} -d $${POSTGRES_DB}"]
       interval: 3s
@@ -17,18 +26,30 @@ services:
   schemas:
     build: .
     restart: "no"
-    env_file: .env
     environment:
       PGHOST: db
-      PGUSER: ${POSTGRES_USER}
-      PGPASSWORD: ${POSTGRES_PASSWORD}
-      PGDATABASE: ${POSTGRES_DB}
+      PGUSER: ${POSTGRES_USER:-postgres}
+      PGDATABASE: ${POSTGRES_DB:-central}
+      PGPASSWORD_FILE: /run/secrets/postgres_password
+      SECRETS_DIR: /secrets
+    secrets:
+      - postgres_password
     volumes:
-      - ./schemas:/schemas:ro
+      - ${SCHEMAS_DIR:-./schemas}:/schemas:ro
+      - ${SECRETS_DIR:-./secrets}:/secrets:ro
+      - ./scripts:/scripts:ro
     depends_on:
       db:
         condition: service_healthy
-    entrypoint: ["apply-schemas.sh", "/schemas"]
+    entrypoint: ["/scripts/apply-schemas.sh", "/schemas"]
+
+secrets:
+  postgres_password:
+    file: ${SECRETS_DIR:-./secrets}/postgres.password
+
+networks:
+  default:
+    name: ${POSTGRES_NETWORK:-central_postgres}
 
 volumes:
   pgdata:

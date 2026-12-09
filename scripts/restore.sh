@@ -7,14 +7,14 @@ source scripts/lib.sh
 load_env
 
 dump="${BACKUP_DIR:-backups}/latest.dump"
-[[ -s "$dump" ]] || { echo "missing or empty: $dump" >&2; exit 1; }
+[[ -s "$dump" ]] || die "missing or empty: $dump"
 
 if [[ "${1:-}" != "--yes" ]]; then
   read -r -p "Restore $dump into '$POSTGRES_DB'? Type the database name to confirm: " answer
-  [[ "$answer" == "$POSTGRES_DB" ]] || { echo "aborted" >&2; exit 1; }
+  [[ "$answer" == "$POSTGRES_DB" ]] || die "aborted"
 fi
 
-docker compose exec -T db pg_restore -U "$POSTGRES_USER" -d "$POSTGRES_DB" \
-  --clean --if-exists --no-owner < "$dump"
-docker compose run --rm schemas
+docker compose run --rm -T schemas
+docker compose exec -T db pg_restore -U "$POSTGRES_USER" -d "$POSTGRES_DB" --clean --if-exists < "$dump"
+docker compose run --rm -T schemas
 echo "restore complete"
