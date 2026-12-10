@@ -1,12 +1,13 @@
 # central_postgres
 
-One central PostgreSQL for all your projects, run in Docker.
+One central PostgreSQL for all projects of a single-host setup, run in Docker. Instead of one database container per application, every application gets its own schema and role in one shared database, so there is one instance to run, back up and restore.
 
 - Official `postgres:18` image with pgvector and TimescaleDB installed on top.
 - Every project gets its own schema and its own login role, with full rights on that schema only.
 - Schemas and tables are declared as SQL files and applied on every start. Versioned migrations cover changes to existing tables.
 - Backups are a shell script with rotation. Restore is a shell script.
-- Secrets live in `secrets/` and are never committed. The database port is bound to `127.0.0.1`.
+- Secrets live in `secrets/` and are never committed.
+- Shell tests (unit and an isolated Docker end-to-end test) cover the scripts.
 
 ## Quick start
 
@@ -75,7 +76,7 @@ docker compose run --rm schemas
 
 ## Connecting from other systems
 
-- Same host: `localhost:${POSTGRES_PORT}`. The port is not reachable from other machines.
+- Same host or LAN: `<host>:${POSTGRES_PORT}`. The port is published on all interfaces of the host, so keep it off untrusted networks (firewall or a restrictive port mapping in `docker-compose.yml`, for example `127.0.0.1:5432:5432`).
 - Other Docker stacks: join the network and use host `central-postgres` (or `db`):
 
 ```yaml
@@ -95,10 +96,10 @@ scripts/backup.sh
 
 Writes `backups/<timestamp>.dump` (the whole database, custom format, owner-only permissions), points `latest.dump` at it, and keeps the newest `BACKUP_KEEP` dumps (default 7). Roles are not dumped, because they are recreated from `schemas/` and `secrets/`.
 
-Daily at 03:00 with cron:
+Run it on a schedule with any scheduler. In the reference setup the job scheduler (`local-cronn`) runs it daily at 00:00; plain cron works too:
 
 ```
-0 3 * * * /path/to/central_postgres/scripts/backup.sh
+0 0 * * * /path/to/central_postgres/scripts/backup.sh
 ```
 
 Backups stay on this machine. Copy `backups/` somewhere else (rsync, restic) so a disk failure does not take them with it.
