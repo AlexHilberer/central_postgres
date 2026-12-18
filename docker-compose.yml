@@ -2,6 +2,7 @@ services:
   db:
     build: .
     restart: unless-stopped
+    init: true  # Postgres as PID 1 takes every orphaned process for a crash and restarts
     environment:
       POSTGRES_USER: ${POSTGRES_USER:-postgres}
       POSTGRES_DB: ${POSTGRES_DB:-central}
