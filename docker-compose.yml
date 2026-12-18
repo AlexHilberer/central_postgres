@@ -6,7 +6,25 @@ services:
       POSTGRES_USER: ${POSTGRES_USER:-postgres}
       POSTGRES_DB: ${POSTGRES_DB:-central}
       POSTGRES_PASSWORD_FILE: /run/secrets/postgres_password
-    command: ["postgres", "-c", "shared_preload_libraries=timescaledb", "-c", "log_connections=on"]
+    command:
+      - postgres
+      - -c
+      - shared_preload_libraries=timescaledb
+      - -c
+      - log_connections=on
+      # One file per weekday, truncated when the weekday comes round again, at most 100 MB each: 700 MB of log in total.
+      - -c
+      - logging_collector=on
+      - -c
+      - log_filename=postgresql-%a.log
+      - -c
+      - log_truncate_on_rotation=on
+      - -c
+      - log_rotation_age=1d
+      - -c
+      - log_rotation_size=100MB
+      - -c
+      - log_line_prefix=%m [%p] %q%u@%d 
     secrets:
       - postgres_password
     ports:

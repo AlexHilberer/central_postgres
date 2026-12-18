@@ -135,7 +135,7 @@ The end-to-end test uses its own compose project, volume, secrets and backup fol
 | Start | `docker compose up -d --build` |
 | Apply schemas and migrations | `docker compose run --rm schemas` |
 | Stop | `docker compose down` |
-| Logs | `docker compose logs -f db` |
+| Logs | `docker compose logs -f db` shows only the start. The server log is in the data directory, `log/postgresql-<weekday>.log` (`docker compose exec db sh -c "ls -l /var/lib/postgresql/*/docker/log"`), one file per weekday, at most 100 MB each |
 | Superuser psql | `docker compose exec db psql -U postgres -d central` |
 | Backup / restore | `scripts/backup.sh` / `scripts/restore.sh` |
 | Test | `scripts/test.sh` |
