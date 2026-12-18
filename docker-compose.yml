@@ -13,6 +13,9 @@ services:
       - shared_preload_libraries=timescaledb
       - -c
       - log_connections=on
+      # JIT compiled for about 3 s before each large query on the Pi, queries take 0.03 s without it.
+      - -c
+      - jit=off
       # One file per weekday, truncated when the weekday comes round again, at most 100 MB each: 700 MB of log in total.
       - -c
       - logging_collector=on
