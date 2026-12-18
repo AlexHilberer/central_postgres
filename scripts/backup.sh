@@ -12,6 +12,9 @@ keep="${BACKUP_KEEP:-7}"
 [[ "$keep" =~ ^[1-9][0-9]*$ ]] || die "BACKUP_KEEP must be a positive integer: $keep"
 name="${BACKUP_TIMESTAMP:-$(date +%Y%m%d-%H%M%S)}.dump"
 
+# A missing disk must not make the backup land on the SD card.
+[[ -z "${BACKUP_REQUIRE_FILE:-}" || -e "$BACKUP_REQUIRE_FILE" ]] || die "$BACKUP_REQUIRE_FILE is missing, the backup disk is not mounted"
+
 mkdir -p "$backup_dir"
 chmod 700 "$backup_dir"
 trap 'find "$backup_dir" -maxdepth 1 -type f -name "*.tmp" -delete' EXIT

@@ -51,6 +51,12 @@ DOCKER_FAIL=1 BACKUP_ATTEMPTS=3 BACKUP_TIMESTAMP=20240101-000008 "$script" >/dev
 assert_eq "$(grep -c 'trying again' "$SANDBOX/err")" 2 "gives up after BACKUP_ATTEMPTS attempts"
 BACKUP_ATTEMPTS=0 assert_fails "rejects BACKUP_ATTEMPTS=0" "$script"
 
+BACKUP_REQUIRE_FILE="$SANDBOX/no-disk/.marker" BACKUP_TIMESTAMP=20240101-000009 assert_fails "refuses to write when the backup disk is missing" "$script"
+assert_no_file "$BACKUP_DIR/20240101-000009.dump" "writes nothing without the disk"
+mkdir -p "$SANDBOX/disk" && touch "$SANDBOX/disk/.marker"
+BACKUP_REQUIRE_FILE="$SANDBOX/disk/.marker" BACKUP_TIMESTAMP=20240101-000010 "$script" >/dev/null
+assert_file "$BACKUP_DIR/20240101-000010.dump" "writes the dump when the backup disk is there"
+
 BACKUP_KEEP=0 assert_fails "rejects BACKUP_KEEP=0" "$script"
 BACKUP_KEEP=abc assert_fails "rejects a non-numeric BACKUP_KEEP" "$script"
 

@@ -96,6 +96,8 @@ scripts/backup.sh
 
 Writes `backups/<timestamp>.dump` (the whole database, custom format, owner-only permissions), points `latest.dump` at it, and keeps the newest `BACKUP_KEEP` dumps (default 7). Roles are not dumped, because they are recreated from `schemas/` and `secrets/`. A failed dump is tried again after `BACKUP_RETRY_SECONDS` (default 60), up to `BACKUP_ATTEMPTS` times (default 10), so a database that restarts after a crash still gets its backup; only then the script fails and the previous dumps stay.
 
+`BACKUP_DIR` can point to another disk (in the reference setup the 1 TB HDD, `/mnt/bulk/backups/postgres`). With `BACKUP_REQUIRE_FILE` set to a file that exists only on that disk, the script fails instead of writing to the SD card when the disk is not mounted.
+
 Run it on a schedule with any scheduler. In the reference setup the job scheduler (`local-cronn`) runs it daily at 00:00; plain cron works too:
 
 ```
