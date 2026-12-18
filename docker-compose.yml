@@ -34,7 +34,8 @@ services:
     ports:
       - "${POSTGRES_PORT:-5432}:5432"
     volumes:
-      - pgdata:/var/lib/postgresql
+      # On the SD card on purpose: the HDD under Docker is too slow for the database.
+      - ${PGDATA_DIR:-/var/lib/central-pgdata}:/var/lib/postgresql
     networks:
       default:
         aliases:
@@ -72,6 +73,3 @@ secrets:
 networks:
   default:
     name: ${POSTGRES_NETWORK:-central_postgres}
-
-volumes:
-  pgdata:
